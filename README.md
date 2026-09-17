@@ -1,145 +1,350 @@
 # JNI Helper
 
-Gradle plugin for working with Java JNI libraries.
-
-## Features
-
-* Generate JNI headers from `native` Java methods
-* Package native libraries into JAR
-* Prepare native libraries for local run
-* Set `java.library.path` for `JavaExec`
-* Basic OS and architecture detection
+Gradle plugin for building, packaging, and running Java JNI native libraries.
 
 ## Installation
 
 ```groovy
 plugins {
-    id 'java'
-    id 'io.github.Akfz.jnih' version '1.0.0'
+    id 'io.github.Akfz.jnih' version '1.0.1'
 }
 ```
-Use any published version of the plugin.
 
-## Usage
+JNI Helper applies the `java-library` plugin automatically.
 
-Configure native libraries in `build.gradle`:
+## Quick Start
 
 ```groovy
 jni {
+    buildNative {
+        workingDir = layout.projectDirectory.dir("src/main/cpp")
+        executable = "sh"
+        args = [
+            "-c",
+            "cmake -S . -B build && cmake --build build"
+        ]
+    }
+
     packageNative {
-        jar.libraries.from('libmytest.so')
-        run.libraries.from('libmytest.so')
+        jar.libraries.from(
+            layout.projectDirectory.file("src/main/cpp/build/libmytest.so")
+        )
+
+        run.libraries.from(
+            layout.projectDirectory.file("src/main/cpp/build/libmytest.so")
+        )
     }
 }
 ```
 
-`jar.libraries` are copied into the JAR resources.
+For a complete working example, see the [JNI Helper Template](https://github.com/Akfz/JavaNativeHelperTemplate).
 
-`run.libraries` are copied to a directory used when running the application.
+## Features
 
-## JNI Headers
+* Automatic JNI header generation during `compileJava`
+* Local native builds using any external command
+* Docker-based native builds
+* Cross-compilation targets
+* Per-platform JDK headers for cross-compilation
+* Native library packaging
+* OS and architecture detection
+* Automatic `java.library.path` configuration for `JavaExec`
+* JNI implementation validation
+* Platform-specific JAR tasks
 
-The plugin automatically adds JNI header generation to `compileJava`.
+## Configuration
 
-For example:
+### Native Build
 
-```java
-package v.akfz;
-
-public class NativeTest {
-    public native int add(int a, int b);
+```groovy
+jni {
+    buildNative {
+        enabled = true
+        workingDir = layout.projectDirectory.dir("src/main/cpp")
+        executable = "make"
+        args = ["-j"]
+    }
 }
 ```
 
-Run:
+`buildNative` executes the configured command from `workingDir`.
 
-```bash
-./gradlew compileJava
+The default executable is `make`.
+
+### Docker Build
+
+```groovy
+jni {
+    dockerBuild {
+        enabled = true
+        imageName = "ubuntu:22.04"
+
+        setupCommand =
+            "apt-get update && apt-get install -y build-essential cmake"
+
+        buildCommand =
+            "cmake -S . -B build && cmake --build build"
+    }
+}
 ```
 
-The header will be generated in:
+The container receives:
 
 ```text
-build/generated/jni-headers/v_akfz_NativeTest.h
+/workspace  - native source directory
+/headers    - generated JNI headers
+/output     - build output directory
 ```
 
-The generated header can then be used in C/C++ code:
+Docker is disabled by default.
 
-```cpp
-#include "v_akfz_NativeTest.h"
+### Cross Compilation
 
-JNIEXPORT jint JNICALL
-Java_v_akfz_NativeTest_add(
-    JNIEnv* env,
-    jobject obj,
-    jint a,
-    jint b
-) {
-    return 42;
+Named cross-compilation targets are available through `crossCompile`:
+
+```groovy
+jni {
+    crossCompile {
+        windows {
+            enabled = true
+            target = "windows"
+            workingDir = layout.projectDirectory.dir("src/main/cpp")
+            executable = "x86_64-w64-mingw32-g++"
+            args = [
+                "-shared",
+                "-o",
+                "build-win/mytest.dll",
+                "mynative.cpp"
+            ]
+        }
+    }
 }
 ```
+
+This creates:
+
+```bash
+./gradlew buildNativeCrossWindows
+```
+
+Cross-compilation targets use the configured JDK paths to expose JNI headers through the `CROSS_JNI_INCLUDE_DIRS` environment variable.
+
+### JDK Paths
+
+```groovy
+jni {
+    jdks {
+        windows = layout.projectDirectory.dir("java/winjava")
+        linux = layout.projectDirectory.dir("java/linuxjava")
+        macos = layout.projectDirectory.dir("java/macjava")
+    }
+}
+```
+
+The expected JDK layout is:
+
+```text
+java/winjava/
+└── include/
+    ├── jni.h
+    └── win32/
+        └── jni_md.h
+```
+
+The JDK is used only for JNI headers and is not packaged into the JAR.
 
 ## Native Libraries
 
-Supported library types:
-
-```text
-.so
-.dll
-.dylib
-```
-
-Example:
+Libraries can be configured separately for packaging and local execution:
 
 ```groovy
 jni {
     packageNative {
-        jar.libraries.from('libmytest.so')
-        run.libraries.from('libmytest.so')
+        jar {
+            libraries.from("build/libmytest.so")
+        }
+
+        run {
+            libraries.from("build/libmytest.so")
+        }
     }
 }
 ```
 
-When using `JavaExec`, the plugin automatically sets `java.library.path` to the packaged native library directory.
+Libraries can also be assigned explicitly to a platform:
+
+```groovy
+jni {
+    packageNative {
+        jar {
+            platform {
+                win {
+                    from("build/mytest.dll")
+                }
+
+                linux {
+                    from("build/libmytest.so")
+                }
+
+                mac {
+                    from("build/libmytest.dylib")
+                }
+            }
+        }
+    }
+}
+```
+
+For automatically detected libraries:
+
+```text
+.so    -> Linux
+.dll   -> Windows
+.dylib -> macOS
+```
+
+Automatically detected libraries are currently assigned the default `x86_64` architecture.
+
+## Native Library Layout
+
+Packaged libraries use:
+
+```text
+native/<os>-<architecture>/
+```
+
+For example:
+
+```text
+native/
+├── linux-x86_64/
+│   └── libmytest.so
+├── windows-x86_64/
+│   └── mytest.dll
+└── macos-arm64/
+    └── libmytest.dylib
+```
+
+Supported architectures:
+
+* `x86_64`
+* `arm64`
+* `x86`
+* `riscv64`
+* `ppc64le`
+
+Supported operating systems:
+
+* `linux`
+* `windows`
+* `macos`
+* `freebsd`
+
+## JavaExec
+
+JNI Helper automatically configures `java.library.path` for Gradle `JavaExec` tasks.
+
+```groovy
+tasks.register("runNative", JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = "com.example.Main"
+}
+```
+
+The library directory is selected using the current OS and architecture.
+
+Java code can use the standard JNI API:
+
+```java
+System.loadLibrary("mytest");
+```
+
+## JNI Validation
+
+The plugin provides:
+
+```bash
+./gradlew checkJniImplementation
+```
+
+The task checks generated JNI headers against C/C++ source files.
+
+Supported native source extensions:
+
+```text
+.c
+.cc
+.cpp
+.cxx
+```
+
+The validation task is also added to the standard `build` lifecycle.
 
 ## Tasks
 
-Generate JNI headers:
+| Task                     | Description                                             |
+| ------------------------ | ------------------------------------------------------- |
+| `compileJava`            | Compiles Java sources and generates JNI headers         |
+| `buildNative`            | Runs the local native build                             |
+| `buildNativeDocker`      | Runs the native build inside Docker                     |
+| `buildNativeCross<Name>` | Runs a named cross-compilation target                   |
+| `checkJniImplementation` | Checks JNI declarations against native sources          |
+| `packageNative`          | Packages native libraries                               |
+| `jarWin`                 | Creates the Windows-specific JAR                        |
+| `jarLinux`               | Creates the Linux-specific JAR                          |
+| `jarMac`                 | Creates the macOS-specific JAR                          |
+| `nativeInfo`             | Prints detected OS, architecture, and JNI configuration |
 
-```bash
-./gradlew generateJniHeaders
+## Generated Files
+
+JNI headers:
+
+```text
+build/generated/jni-headers/
 ```
 
-Package native libraries:
+Packaged native libraries:
 
-```bash
-./gradlew packageNative
+```text
+build/resources/main/native/
 ```
 
-Show current platform information:
+Runtime native libraries:
+
+```text
+build/native-run/
+```
+
+Docker build output:
+
+```text
+build/native-docker-output/
+```
+
+Cross-compilation output:
+
+```text
+build/native-cross-output/
+```
+
+## Native Info
+
+Use:
 
 ```bash
 ./gradlew nativeInfo
 ```
 
-## Example
+to display the detected:
 
-Minimal `build.gradle`:
+* operating system;
+* CPU architecture;
+* platform folder;
+* JVM bitness;
+* JNI header output directory.
 
-```groovy
-plugins {
-    id 'java'
-    id 'io.github.Akfz.jnih' version '1.0.0'
-}
+## Template
 
-repositories {
-    mavenCentral()
-}
+A complete example project with CMake, JNI, Docker, and MinGW cross-compilation is available here:
 
-jni {
-    packageNative {
-        jar.libraries.from('libmytest.so')
-        run.libraries.from('libmytest.so')
-    }
-}
-```
+[JavaNativeHelperTemplate](https://github.com/Akfz/JavaNativeHelperTemplate)

@@ -1,7 +1,6 @@
 package v.akfz.jnih;
 
 import v.akfz.jnih.model.NativeLibrarySet;
-import org.gradle.api.Action;
 
 public class PackageNativeSpec {
 	private final NativeLibrarySet jar;
@@ -18,13 +17,5 @@ public class PackageNativeSpec {
 
 	public NativeLibrarySet getRun() {
 		return run;
-	}
-
-	public void jar(Action<? super NativeLibrarySet> action) {
-		action.execute(jar);
-	}
-
-	public void run(Action<? super NativeLibrarySet> action) {
-		action.execute(run);
 	}
 }
