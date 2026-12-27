@@ -1,13 +1,11 @@
 package v.akfz.jnih.tasks;
 
 import org.gradle.api.DefaultTask;
-import org.gradle.api.file.Directory;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.*;
 import org.gradle.process.ExecOperations;
-import org.gradle.process.ExecResult;
 
 import javax.inject.Inject;
 import java.io.File;
@@ -20,67 +18,49 @@ public abstract class BuildNativeDockerTask extends DefaultTask {
 	@Inject
 	protected abstract ExecOperations getExecOperations();
 
-	@Input
-	@Optional
-	public abstract Property<Boolean> getDockerEnabled();
-
-	@Input
-	@Optional
-	public abstract Property<String> getImageName();
-
-	@Input
-	@Optional
-	public abstract Property<String> getSetupCommand();
-
-	@Input
-	@Optional
-	public abstract Property<String> getBuildCommand();
-
-	@InputDirectory
-	@Optional
-	public abstract DirectoryProperty getSourceDir();
-
-	@Internal
-	public abstract DirectoryProperty getOutputDir();
-
-	@Input
-	@Optional
-	public abstract ListProperty<String> getExtraDockerArgs();
+	@Input @Optional public abstract Property<Boolean> getDockerEnabled();
+	@Input @Optional public abstract Property<String> getImageName();
+	@Input @Optional public abstract Property<String> getSetupCommand();
+	@Input @Optional public abstract Property<String> getBuildCommand();
+	@InputDirectory @Optional public abstract DirectoryProperty getSourceDir();
+	@InputDirectory @Optional public abstract DirectoryProperty getHeadersDir();
+	@Internal public abstract DirectoryProperty getOutputDir();
+	@Input @Optional public abstract ListProperty<String> getExtraDockerArgs();
 
 	@TaskAction
 	public void build() {
 		if (!getDockerEnabled().getOrElse(false)) {
-			getLogger().lifecycle("buildNativeDocker skipped (disabled in configuration)");
+			getLogger().info("buildNativeDocker skipped (disabled in configuration)");
 			return;
 		}
 
-		File sourceDir = getSourceDir().map(Directory::getAsFile)
-				.getOrElse(getProject().getLayout().getProjectDirectory().dir("src/main/cpp").getAsFile());
-		File outputDir = getOutputDir().map(Directory::getAsFile)
-				.getOrElse(getProject().getLayout().getBuildDirectory().dir("native-docker-output").get().getAsFile());
-		File headersDir = getProject().getLayout().getBuildDirectory().dir("generated/jni-headers").get().getAsFile();
+		String build = getBuildCommand().getOrElse("");
+		if (build.isBlank()) {
+			getLogger().warn("buildNativeDocker: buildCommand is empty, nothing to do.");
+			return;
+		}
+
+		File sourceDir = getSourceDir().getAsFile().get();
+		File outputDir = getOutputDir().getAsFile().get();
+		File headersDir = getHeadersDir().getAsFile().get();
 
 		outputDir.mkdirs();
 
 		String image = getImageName().getOrElse("ubuntu:22.04");
 		String setup = getSetupCommand().getOrElse("");
-		String build = getBuildCommand().getOrElse("");
 		String fullCommand = (setup.isEmpty() ? "" : setup + " && ") + build;
 
-		getLogger().lifecycle("==================================================");
-		getLogger().lifecycle("Starting LOCAL Docker cross-compilation...");
-		getLogger().lifecycle("Image: " + image);
-		getLogger().lifecycle("Source mounted from: " + sourceDir.getAbsolutePath());
-		getLogger().lifecycle("Headers mounted from: " + headersDir.getAbsolutePath());
-		getLogger().lifecycle("Output mounted to: " + outputDir.getAbsolutePath());
-		getLogger().lifecycle("==================================================");
+		String command = fullCommand
+				+ "; rc=$?; chown -R \"$(stat -c %u:%g /workspace)\" /output /workspace 2>/dev/null || true; exit $rc";
+
+		getLogger().lifecycle("Starting Docker native build (" + image + "), source: " + sourceDir.getAbsolutePath());
 
 		List<String> dockerArgs = new ArrayList<>();
 		dockerArgs.add("run");
 		dockerArgs.add("--rm");
 
 		dockerArgs.add("-v");
-		dockerArgs.add(sourceDir.getAbsolutePath() + ":/workspace:ro");
+		dockerArgs.add(sourceDir.getAbsolutePath() + ":/workspace");
 
 		if (headersDir.exists()) {
 			dockerArgs.add("-v");
@@ -96,22 +76,15 @@ public abstract class BuildNativeDockerTask extends DefaultTask {
 		dockerArgs.add(image);
 		dockerArgs.add("sh");
 		dockerArgs.add("-c");
-		dockerArgs.add(fullCommand);
+		dockerArgs.add(command);
 
-		ExecResult result = getExecOperations().exec(spec -> {
+		getExecOperations().exec(spec -> {
 			spec.setExecutable("docker");
 			spec.args(dockerArgs);
 			spec.setStandardOutput(System.out);
 			spec.setErrorOutput(System.err);
 		});
 
-		if (result.getExitValue() != 0) {
-			throw new RuntimeException("Docker build failed with exit code: " + result.getExitValue());
-		}
-
-		getLogger().lifecycle("==================================================");
-		getLogger().lifecycle("Docker cross-compilation completed successfully!");
-		getLogger().lifecycle("Artifacts are available in: " + outputDir.getAbsolutePath());
-		getLogger().lifecycle("==================================================");
+		getLogger().lifecycle("Docker build completed. Artifacts: " + outputDir.getAbsolutePath());
 	}
 }

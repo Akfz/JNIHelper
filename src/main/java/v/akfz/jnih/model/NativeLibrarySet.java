@@ -31,6 +31,7 @@ public abstract class NativeLibrarySet {
 	}
 
 	public void dependency(String notation) {
-		libraries.from(project.getDependencies().create(notation));
+		libraries.from(project.getConfigurations()
+				.detachedConfiguration(project.getDependencies().create(notation)));
 	}
 }

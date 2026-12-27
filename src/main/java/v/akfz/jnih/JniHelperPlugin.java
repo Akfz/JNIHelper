@@ -2,18 +2,22 @@ package v.akfz.jnih;
 
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.file.Directory;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.bundling.Jar;
 import org.gradle.api.tasks.compile.JavaCompile;
+import org.gradle.language.jvm.tasks.ProcessResources;
 import v.akfz.jnih.model.Platform;
 import v.akfz.jnih.tasks.*;
+
+import java.util.List;
 
 public class JniHelperPlugin implements Plugin<Project> {
 
 	private static final String GROUP = "jni";
 	private static final String NATIVE_RUN = "native-run";
-	private static final String NATIVE_OUTPUT = "resources/main/native";
+	private static final String NATIVE_OUTPUT = "natives";
 
 	@Override
 	public void apply(Project project) {
@@ -31,15 +35,19 @@ public class JniHelperPlugin implements Plugin<Project> {
 		registerCrossCompileTasks(project, extension);
 		registerInfoTasks(project);
 
-		project.getLogger().lifecycle("JNI Helper Plugin applied successfully.");
+		project.getLogger().info("JNI Helper Plugin applied successfully.");
 	}
 
 	private void configureJavaCompilation(Project project, JniHelperExtension extension) {
 		project.getTasks().withType(JavaCompile.class).configureEach(task -> {
-			task.getOptions().getCompilerArgs().add("-h");
-			task.getOptions().getCompilerArgs().add(
-					extension.getHeaderOutputDir().get().getAsFile().getAbsolutePath()
-			);
+			Provider<Directory> headerDir = task.getName().equals("compileTestJava")
+					? project.getLayout().getBuildDirectory().dir("generated/jni-headers-test")
+					: extension.getHeaderOutputDir();
+
+			task.getOptions().getCompilerArgumentProviders().add(
+					() -> List.of("-h", headerDir.get().getAsFile().getAbsolutePath()));
+
+			task.getOutputs().dir(headerDir).withPropertyName("jniHeaders");
 		});
 	}
 
@@ -54,6 +62,7 @@ public class JniHelperPlugin implements Plugin<Project> {
 			task.getExecutable().set(spec.getExecutable());
 			task.getArgs().set(spec.getArgs());
 			task.getWorkingDir().set(spec.getWorkingDir());
+			task.getWorkingDir().convention(project.getLayout().getProjectDirectory());
 		});
 
 		project.getTasks().register("buildNativeDocker", BuildNativeDockerTask.class, task -> {
@@ -69,6 +78,7 @@ public class JniHelperPlugin implements Plugin<Project> {
 			task.getExtraDockerArgs().set(spec.getExtraDockerArgs());
 			task.getSourceDir().convention(project.getLayout().getProjectDirectory().dir("src/main/cpp"));
 			task.getOutputDir().set(spec.getOutputDir());
+			task.getHeadersDir().set(extension.getHeaderOutputDir());
 		});
 	}
 
@@ -85,6 +95,8 @@ public class JniHelperPlugin implements Plugin<Project> {
 	}
 
 	private void registerPackagingTasks(Project project, JniHelperExtension extension) {
+		Provider<Directory> nativesDir = project.getLayout().getBuildDirectory().dir(NATIVE_OUTPUT);
+
 		project.getTasks().register("packageNative", PackageNativeTask.class, task -> {
 			task.setGroup(GROUP);
 			task.setDescription("Packages native libraries");
@@ -99,36 +111,42 @@ public class JniHelperPlugin implements Plugin<Project> {
 			task.getRunLinuxLibraries().from(extension.getRun().getPlatform().getLinux());
 			task.getRunMacLibraries().from(extension.getRun().getPlatform().getMac());
 
-			task.getJarOutputDir().set(project.getLayout().getBuildDirectory().dir(NATIVE_OUTPUT));
+			task.getJarPlatformArchs().put("win", extension.getJar().getPlatform().getWinArch());
+			task.getJarPlatformArchs().put("linux", extension.getJar().getPlatform().getLinuxArch());
+			task.getJarPlatformArchs().put("mac", extension.getJar().getPlatform().getMacArch());
+
+			task.getJarOutputDir().set(nativesDir);
 			task.getRunOutputDir().set(project.getLayout().getBuildDirectory().dir(NATIVE_RUN));
 		});
 
-		project.getTasks().named("processResources").configure(task -> task.dependsOn("packageNative"));
+		project.getTasks().named("processResources", ProcessResources.class, task -> {
+			task.dependsOn("packageNative");
+			task.from(nativesDir);
+		});
 	}
 
 	private void registerPlatformJars(Project project) {
-		registerPlatformJar(project, "jarWin", "win", "windows-x86_64");
-		registerPlatformJar(project, "jarLinux", "linux", "linux-x86_64");
-		registerPlatformJar(project, "jarMac", "mac", "macos-arm64");
+		registerPlatformJar(project, "jarWin", "win", "windows");
+		registerPlatformJar(project, "jarLinux", "linux", "linux");
+		registerPlatformJar(project, "jarMac", "mac", "macos");
 	}
 
-	private void registerPlatformJar(Project project, String taskName, String classifier, String osFolder) {
+	private void registerPlatformJar(Project project, String taskName, String classifier, String osId) {
 		project.getTasks().register(taskName, Jar.class, task -> {
 			task.setGroup(GROUP);
 			task.setDescription("Creates " + classifier + "-specific JAR");
 			task.getArchiveClassifier().set(classifier);
-			task.from(project.getLayout().getBuildDirectory().dir("resources/main"),
-					spec -> spec.include("native/" + osFolder + "/**"));
+			task.from(project.getLayout().getBuildDirectory().dir(NATIVE_OUTPUT),
+					spec -> spec.include("native/" + osId + "-*/**"));
 			task.dependsOn("packageNative");
 		});
 	}
 
 	private void configureJavaExecution(Project project) {
-		String currentFolder = Platform.getCurrentFolder();
 		Provider<String> libPathProvider = project.getLayout()
 				.getBuildDirectory()
-				.dir(NATIVE_RUN + "/" + currentFolder)
-				.map(d -> d.getAsFile().getAbsolutePath());
+				.dir(NATIVE_RUN)
+				.map(d -> d.dir(Platform.getCurrentFolder()).getAsFile().getAbsolutePath());
 
 		project.getTasks().withType(JavaExec.class).configureEach(task -> {
 			task.dependsOn("packageNative");
@@ -150,6 +168,7 @@ public class JniHelperPlugin implements Plugin<Project> {
 				task.getExecutable().set(spec.getExecutable());
 				task.getArgs().set(spec.getArgs());
 				task.getWorkingDir().set(spec.getWorkingDir());
+				task.getWorkingDir().convention(project.getLayout().getProjectDirectory());
 				task.getOutputDir().set(project.getLayout().getBuildDirectory()
 						.dir("native-cross-output/" + spec.getName()));
 				task.getJdkPaths().set(extension.getJdks());
