@@ -4,6 +4,7 @@ import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.FileSystemOperations;
+import org.gradle.api.provider.MapProperty;
 import org.gradle.api.tasks.*;
 import v.akfz.jnih.model.Platform;
 
@@ -27,6 +28,8 @@ public abstract class PackageNativeTask extends DefaultTask {
 	@InputFiles @Optional public abstract ConfigurableFileCollection getRunLinuxLibraries();
 	@InputFiles @Optional public abstract ConfigurableFileCollection getRunMacLibraries();
 
+	@Input @Optional public abstract MapProperty<String, String> getJarPlatformArchs();
+
 	@OutputDirectory public abstract DirectoryProperty getJarOutputDir();
 	@OutputDirectory public abstract DirectoryProperty getRunOutputDir();
 
@@ -34,6 +37,8 @@ public abstract class PackageNativeTask extends DefaultTask {
 	public void packageNative() throws IOException {
 		File jarOut = getJarOutputDir().getAsFile().get();
 		File runOut = getRunOutputDir().getAsFile().get();
+
+		getFileSystemOperations().delete(spec -> spec.delete(jarOut, runOut));
 
 		boolean hasJar = !getJarLibraries().isEmpty();
 		boolean hasRun = !getRunLibraries().isEmpty();
@@ -45,7 +50,7 @@ public abstract class PackageNativeTask extends DefaultTask {
 				|| !getRunMacLibraries().isEmpty();
 
 		if (!hasJar && !hasRun && !hasJarPlatform && !hasRunPlatform) {
-			getLogger().lifecycle("packageNative skipped (no libraries configured)");
+			getLogger().info("packageNative: no libraries configured");
 			return;
 		}
 
@@ -53,20 +58,21 @@ public abstract class PackageNativeTask extends DefaultTask {
 		if (hasRun) packageForRun(runOut);
 		if (hasJarPlatform) packagePlatformForJar(jarOut);
 		if (hasRunPlatform) packagePlatformForRun(runOut);
-
-		deleteEmptySubdirs(jarOut);
-		deleteEmptySubdirs(runOut);
 	}
 
 	private void packageForJar(File outputDir) throws IOException {
 		getLogger().lifecycle("Packaging libraries for JAR...");
+		Platform.Arch arch = Platform.getCurrentArch();
 		for (File lib : getJarLibraries()) {
 			if (!lib.exists()) {
 				getLogger().warn("Library not found: " + lib);
 				continue;
 			}
 			Platform.Os os = Platform.detectFromExtension(getExtension(lib.getName()));
-			Platform.Arch arch = Platform.getDefaultArch();
+			if (os == null) {
+				getLogger().warn("Unknown library extension, skipped: " + lib.getName());
+				continue;
+			}
 			copyLibrary(lib, new File(outputDir, Platform.getFolderName(os, arch)), os);
 		}
 	}
@@ -81,8 +87,12 @@ public abstract class PackageNativeTask extends DefaultTask {
 				continue;
 			}
 			Platform.Os libOs = Platform.detectFromExtension(getExtension(lib.getName()));
+			if (libOs == null) {
+				getLogger().warn("Unknown library extension, skipped: " + lib.getName());
+				continue;
+			}
 			if (libOs != currentOs) {
-				getLogger().lifecycle("  Skipped (not current OS): " + lib.getName());
+				getLogger().info("  Skipped (not current OS): " + lib.getName());
 				continue;
 			}
 			copyLibrary(lib, new File(outputDir, currentFolder), libOs);
@@ -91,22 +101,36 @@ public abstract class PackageNativeTask extends DefaultTask {
 
 	private void packagePlatformForJar(File outputDir) throws IOException {
 		getLogger().lifecycle("Packaging platform-specific libraries for JAR...");
-		packagePlatformLibraries(getJarWinLibraries(), outputDir, Platform.Os.WINDOWS);
-		packagePlatformLibraries(getJarLinuxLibraries(), outputDir, Platform.Os.LINUX);
-		packagePlatformLibraries(getJarMacLibraries(), outputDir, Platform.Os.MACOS);
+		packagePlatformLibraries(getJarWinLibraries(), outputDir, Platform.Os.WINDOWS,
+				Platform.archFromId(getJarPlatformArchs().getting("win").getOrElse("x86_64")));
+		packagePlatformLibraries(getJarLinuxLibraries(), outputDir, Platform.Os.LINUX,
+				Platform.archFromId(getJarPlatformArchs().getting("linux").getOrElse("x86_64")));
+		packagePlatformLibraries(getJarMacLibraries(), outputDir, Platform.Os.MACOS,
+				Platform.archFromId(getJarPlatformArchs().getting("mac").getOrElse("x86_64")));
 	}
 
 	private void packagePlatformForRun(File outputDir) throws IOException {
-		getLogger().lifecycle("Packaging platform-specific libraries for run...");
-		packagePlatformLibraries(getRunWinLibraries(), outputDir, Platform.Os.WINDOWS);
-		packagePlatformLibraries(getRunLinuxLibraries(), outputDir, Platform.Os.LINUX);
-		packagePlatformLibraries(getRunMacLibraries(), outputDir, Platform.Os.MACOS);
+		Platform.Os currentOs = Platform.getCurrentOs();
+		File target = new File(outputDir, Platform.getCurrentFolder());
+		ConfigurableFileCollection libs;
+		if (currentOs == Platform.Os.WINDOWS) libs = getRunWinLibraries();
+		else if (currentOs == Platform.Os.LINUX) libs = getRunLinuxLibraries();
+		else if (currentOs == Platform.Os.MACOS) libs = getRunMacLibraries();
+		else return;
+
+		for (File lib : libs) {
+			if (!lib.exists()) {
+				getLogger().warn("Library not found: " + lib);
+				continue;
+			}
+			copyLibrary(lib, target, currentOs);
+		}
 	}
 
 	private void packagePlatformLibraries(ConfigurableFileCollection libraries,
-	                                      File outputDir, Platform.Os os) throws IOException {
+	                                      File outputDir, Platform.Os os, Platform.Arch arch) throws IOException {
 		if (libraries.isEmpty()) return;
-		String folder = Platform.getFolderName(os, Platform.Arch.X86_64);
+		String folder = Platform.getFolderName(os, arch);
 		for (File lib : libraries) {
 			if (!lib.exists()) {
 				getLogger().warn("Library not found: " + lib);
@@ -123,24 +147,11 @@ public abstract class PackageNativeTask extends DefaultTask {
 		getLogger().lifecycle("  " + targetDir.getName() + "/" + lib.getName());
 	}
 
-	private void deleteEmptySubdirs(File dir) {
-		File[] children = dir.listFiles();
-		if (children == null) return;
-		for (File child : children) {
-			if (child.isDirectory()) {
-				File[] sub = child.listFiles();
-				if (sub == null || sub.length == 0) {
-					getFileSystemOperations().delete(spec -> spec.delete(child));
-				}
-			}
-		}
-		File[] remaining = dir.listFiles();
-		if (remaining == null || remaining.length == 0) {
-			getFileSystemOperations().delete(spec -> spec.delete(dir));
-		}
-	}
-
 	private String getExtension(String filename) {
+		String lower = filename.toLowerCase();
+		if (lower.matches(".*\\.so(\\.\\d+)*$")) {
+			return ".so";
+		}
 		int dot = filename.lastIndexOf('.');
 		return dot > 0 ? filename.substring(dot) : "";
 	}

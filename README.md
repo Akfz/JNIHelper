@@ -6,7 +6,7 @@ Gradle plugin for building, packaging, and running Java JNI native libraries.
 
 ```groovy
 plugins {
-    id 'io.github.Akfz.jnih' version '1.0.1'
+    id 'io.github.Akfz.jnih' version '1.1.0'
 }
 ```
 
@@ -46,11 +46,12 @@ For a complete working example, see the [JNI Helper Template](https://github.com
 * Docker-based native builds
 * Cross-compilation targets
 * Per-platform JDK headers for cross-compilation
-* Native library packaging
+* Native library packaging with per-platform architecture overrides
 * OS and architecture detection
 * Automatic `java.library.path` configuration for `JavaExec`
 * JNI implementation validation
 * Platform-specific JAR tasks
+* Configuration-cache and build-cache friendly
 
 ## Configuration
 
@@ -91,12 +92,16 @@ jni {
 The container receives:
 
 ```text
-/workspace  - native source directory
-/headers    - generated JNI headers
+/workspace  - native source directory (read-write; in-tree builds like `cmake -B build` work)
+/headers    - generated JNI headers (read-only)
 /output     - build output directory
 ```
 
 Docker is disabled by default.
+
+After the build, files in `/output` and `/workspace` are chowned back to the host
+owner of the source directory (best effort), so local rebuilds don't hit
+root-owned artifacts. The build's exit code is preserved.
 
 ### Cross Compilation
 
@@ -127,7 +132,12 @@ This creates:
 ./gradlew buildNativeCrossWindows
 ```
 
-Cross-compilation targets use the configured JDK paths to expose JNI headers through the `CROSS_JNI_INCLUDE_DIRS` environment variable.
+Cross-compilation tasks expose two environment variables to the build command:
+
+* `CROSS_JNI_INCLUDE_DIRS` — JNI include dirs from the configured JDK paths,
+  separated by `;` (CMake list format, usable directly in `foreach`).
+* `JNI_OUTPUT_DIR` — the declared output directory for this target
+  (`build/native-cross-output/<name>/`), if you want to build into it.
 
 ### JDK Paths
 
@@ -195,15 +205,50 @@ jni {
 }
 ```
 
+Explicit platform blocks default to `x86_64` (cross-compilation semantics) and
+accept an architecture override:
+
+```groovy
+jni {
+    packageNative {
+        jar {
+            platform {
+                macArch = 'arm64'
+                mac { from("build/libmytest.dylib") }
+            }
+        }
+    }
+}
+```
+
+Available overrides: `winArch`, `linuxArch`, `macArch`.
+
+Libraries can also come from a dependency notation (resolved through a detached
+configuration):
+
+```groovy
+jni {
+    packageNative {
+        jar {
+            dependency("org.example:my-native:1.0")
+        }
+    }
+}
+```
+
 For automatically detected libraries:
 
 ```text
-.so    -> Linux
-.dll   -> Windows
-.dylib -> macOS
+.so, .so.N -> Linux
+.dll       -> Windows
+.dylib,
+.jnilib    -> macOS
 ```
 
-Automatically detected libraries are currently assigned the default `x86_64` architecture.
+Automatically detected libraries are assigned the **build host's architecture**
+(`os.arch`). On x86_64 machines this matches the previous `x86_64` default; on
+arm64 machines the jar is now labeled correctly. Unknown extensions are skipped
+with a warning.
 
 ## Native Library Layout
 
@@ -229,6 +274,7 @@ Supported architectures:
 
 * `x86_64`
 * `arm64`
+* `arm32`
 * `x86`
 * `riscv64`
 * `ppc64le`
@@ -267,7 +313,8 @@ The plugin provides:
 ./gradlew checkJniImplementation
 ```
 
-The task checks generated JNI headers against C/C++ source files.
+The task checks generated JNI headers against C/C++ source files. Comments and
+string literals are ignored, so commented-out implementations don't count.
 
 Supported native source extensions:
 
@@ -277,6 +324,15 @@ Supported native source extensions:
 .cpp
 .cxx
 ```
+
+Notes:
+
+* Implementations found only in comments/strings produce a warning (they would
+  fail at runtime).
+* If `RegisterNatives` is used, missing static implementations are reported as a
+  warning — dynamic registration cannot be verified statically.
+* C++ files with JNI definitions but no visible `extern "C"` linkage (directly or
+  via the generated header) produce a warning about possible symbol mangling.
 
 The validation task is also added to the standard `build` lifecycle.
 
@@ -290,20 +346,27 @@ The validation task is also added to the standard `build` lifecycle.
 | `buildNativeCross<Name>` | Runs a named cross-compilation target                   |
 | `checkJniImplementation` | Checks JNI declarations against native sources          |
 | `packageNative`          | Packages native libraries                               |
-| `jarWin`                 | Creates the Windows-specific JAR                        |
-| `jarLinux`               | Creates the Linux-specific JAR                          |
-| `jarMac`                 | Creates the macOS-specific JAR                          |
+| `jarWin`                 | Creates the Windows-specific JAR (all architectures)    |
+| `jarLinux`               | Creates the Linux-specific JAR (all architectures)      |
+| `jarMac`                 | Creates the macOS-specific JAR (all architectures)      |
 | `nativeInfo`             | Prints detected OS, architecture, and JNI configuration |
 
 ## Generated Files
 
-JNI headers:
+JNI headers (main / test):
 
 ```text
 build/generated/jni-headers/
+build/generated/jni-headers-test/
 ```
 
-Packaged native libraries:
+Packaged native libraries (owned by `packageNative`):
+
+```text
+build/natives/
+```
+
+Copied into resources by `processResources`:
 
 ```text
 build/resources/main/native/
@@ -342,6 +405,20 @@ to display the detected:
 * platform folder;
 * JVM bitness;
 * JNI header output directory.
+
+## Compatibility
+
+1.1.0 is fully compatible with the 1.0.1 DSL — no configuration changes required.
+Fixed compared to 1.0.1:
+
+* `jarMac` is no longer always empty; platform JARs include every architecture
+  folder of their OS.
+* Auto-detected libraries are labeled with the real host architecture.
+* The documented Docker example works (`/workspace` is read-write).
+* `dependency(...)` resolves actual artifact files.
+* Configuration cache is supported; `packageNative` is up-to-date-aware and
+  removes stale libraries.
+* JNI headers are a declared `compileJava` output (restored from the build cache).
 
 ## Template
 
