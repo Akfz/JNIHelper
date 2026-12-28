@@ -112,16 +112,17 @@ public class JniHelperFunctionalTest {
         fixture("  packageNative { run { libraries.from('libs/libmytest.so') } }",
                 "libs/libmytest.so");
         write("src/main/java/demo/Demo.java",
-                "package demo; public class Demo { public static void main(String[] a) {" +
-                        "System.out.println(\"LIBPATH=\" + System.getProperty(\"java.library.path\")); } }\n");
+                "package demo; public class Demo { public static void main(String[] a) throws Exception {" +
+                        "java.nio.file.Files.writeString(java.nio.file.Path.of(\"libpath.txt\")," +
+                        "System.getProperty(\"java.library.path\")); } }\n");
         write("build.gradle", new String(Files.readAllBytes(new File(projectDir, "build.gradle").toPath()))
                 + "\ntasks.register('printLibPath', JavaExec) {\n" +
                 "  classpath = sourceSets.main.runtimeClasspath\n" +
                 "  mainClass = 'demo.Demo'\n}\n");
-        String out = run("printLibPath").getOutput();
-        assertTrue("no LIBPATH in output:\n" + out, out.contains("LIBPATH="));
-        assertTrue("expected native-run/" + Platform.getCurrentFolder() + " in:\n" + out,
-                out.contains("native-run/" + Platform.getCurrentFolder()));
+        run("printLibPath");
+        String libPath = Files.readString(new File(projectDir, "libpath.txt").toPath());
+        assertTrue("expected native-run/" + Platform.getCurrentFolder() + " in: " + libPath,
+                libPath.contains("native-run/" + Platform.getCurrentFolder()));
     }
 
     @Test public void packageNativeIsUpToDateOnSecondRun() throws IOException {
