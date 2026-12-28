@@ -5,6 +5,9 @@ import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.provider.MapProperty;
+import org.gradle.api.tasks.CacheableTask;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.*;
 import v.akfz.jnih.model.Platform;
 
@@ -14,19 +17,20 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
+@CacheableTask
 public abstract class PackageNativeTask extends DefaultTask {
 
 	@Inject
 	protected abstract FileSystemOperations getFileSystemOperations();
 
-	@InputFiles @Optional public abstract ConfigurableFileCollection getJarLibraries();
-	@InputFiles @Optional public abstract ConfigurableFileCollection getRunLibraries();
-	@InputFiles @Optional public abstract ConfigurableFileCollection getJarWinLibraries();
-	@InputFiles @Optional public abstract ConfigurableFileCollection getJarLinuxLibraries();
-	@InputFiles @Optional public abstract ConfigurableFileCollection getJarMacLibraries();
-	@InputFiles @Optional public abstract ConfigurableFileCollection getRunWinLibraries();
-	@InputFiles @Optional public abstract ConfigurableFileCollection getRunLinuxLibraries();
-	@InputFiles @Optional public abstract ConfigurableFileCollection getRunMacLibraries();
+	@InputFiles @Optional @PathSensitive(PathSensitivity.RELATIVE) public abstract ConfigurableFileCollection getJarLibraries();
+	@InputFiles @Optional @PathSensitive(PathSensitivity.RELATIVE) public abstract ConfigurableFileCollection getRunLibraries();
+	@InputFiles @Optional @PathSensitive(PathSensitivity.RELATIVE) public abstract ConfigurableFileCollection getJarWinLibraries();
+	@InputFiles @Optional @PathSensitive(PathSensitivity.RELATIVE) public abstract ConfigurableFileCollection getJarLinuxLibraries();
+	@InputFiles @Optional @PathSensitive(PathSensitivity.RELATIVE) public abstract ConfigurableFileCollection getJarMacLibraries();
+	@InputFiles @Optional @PathSensitive(PathSensitivity.RELATIVE) public abstract ConfigurableFileCollection getRunWinLibraries();
+	@InputFiles @Optional @PathSensitive(PathSensitivity.RELATIVE) public abstract ConfigurableFileCollection getRunLinuxLibraries();
+	@InputFiles @Optional @PathSensitive(PathSensitivity.RELATIVE) public abstract ConfigurableFileCollection getRunMacLibraries();
 
 	@Input @Optional public abstract MapProperty<String, String> getJarPlatformArchs();
 

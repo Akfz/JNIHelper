@@ -3,6 +3,8 @@ package v.akfz.jnih.tasks;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.*;
 import org.gradle.work.DisableCachingByDefault;
 
@@ -18,11 +20,12 @@ import java.util.stream.Stream;
 @DisableCachingByDefault(because = "Validation task with no cacheable outputs")
 public abstract class CheckJniImplementationTask extends DefaultTask {
 
-	@InputDirectory @Optional
+	@InputDirectory @Optional @PathSensitive(PathSensitivity.RELATIVE)
 	public abstract DirectoryProperty getHeaderDir();
 
-	@InputFiles
+	@InputFiles @PathSensitive(PathSensitivity.RELATIVE)
 	public abstract ConfigurableFileCollection getSourceFiles();
+
 	@InputFiles @Optional @SkipWhenEmpty
 	@PathSensitive(PathSensitivity.RELATIVE)
 	public abstract ConfigurableFileCollection getHeaderFiles();
