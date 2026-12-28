@@ -3,10 +3,7 @@ package v.akfz.jnih.tasks;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
-import org.gradle.api.tasks.InputDirectory;
-import org.gradle.api.tasks.InputFiles;
-import org.gradle.api.tasks.Optional;
-import org.gradle.api.tasks.TaskAction;
+import org.gradle.api.tasks.*;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -24,6 +21,9 @@ public abstract class CheckJniImplementationTask extends DefaultTask {
 
 	@InputFiles
 	public abstract ConfigurableFileCollection getSourceFiles();
+	@InputFiles @Optional @SkipWhenEmpty
+	@PathSensitive(PathSensitivity.RELATIVE)
+	public abstract ConfigurableFileCollection getHeaderFiles();
 
 	private static final Pattern HEADER_PATTERN =
 			Pattern.compile("JNIEXPORT\\s+\\w+\\s+JNICALL\\s+(Java_\\w+)\\s*\\(");

@@ -73,7 +73,7 @@ public abstract class PackageNativeTask extends DefaultTask {
 				getLogger().warn("Unknown library extension, skipped: " + lib.getName());
 				continue;
 			}
-			copyLibrary(lib, new File(outputDir, Platform.getFolderName(os, arch)), os);
+			copyLibrary(lib, new File(outputDir, "native/" + Platform.getFolderName(os, arch)), os);
 		}
 	}
 
@@ -130,7 +130,7 @@ public abstract class PackageNativeTask extends DefaultTask {
 	private void packagePlatformLibraries(ConfigurableFileCollection libraries,
 	                                      File outputDir, Platform.Os os, Platform.Arch arch) throws IOException {
 		if (libraries.isEmpty()) return;
-		String folder = Platform.getFolderName(os, arch);
+		String folder = "native/" + Platform.getFolderName(os, arch);
 		for (File lib : libraries) {
 			if (!lib.exists()) {
 				getLogger().warn("Library not found: " + lib);

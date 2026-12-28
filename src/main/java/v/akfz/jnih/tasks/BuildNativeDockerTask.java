@@ -22,8 +22,8 @@ public abstract class BuildNativeDockerTask extends DefaultTask {
 	@Input @Optional public abstract Property<String> getImageName();
 	@Input @Optional public abstract Property<String> getSetupCommand();
 	@Input @Optional public abstract Property<String> getBuildCommand();
-	@InputDirectory @Optional public abstract DirectoryProperty getSourceDir();
-	@InputDirectory @Optional public abstract DirectoryProperty getHeadersDir();
+	@Internal public abstract DirectoryProperty getSourceDir();
+	@Internal public abstract DirectoryProperty getHeadersDir();
 	@Internal public abstract DirectoryProperty getOutputDir();
 	@Input @Optional public abstract ListProperty<String> getExtraDockerArgs();
 

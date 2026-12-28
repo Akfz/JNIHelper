@@ -78,10 +78,10 @@ public class JniHelperFunctionalTest {
     }
 
     @Test public void jarLayoutAndDocumentedResourcesPath() throws IOException {
+        fixture("  packageNative { jar { libraries.from('libs/libmytest.so', 'libs/mytest.dll', 'libs/libmytest.dylib') } }");
         fakeLib("libs/libmytest.so");
         fakeLib("libs/mytest.dll");
         fakeLib("libs/libmytest.dylib");
-        fixture("  packageNative { jar { libraries.from('libs/libmytest.so', 'libs/mytest.dll', 'libs/libmytest.dylib') } }");
         run("jar");
 
         Set<String> entries = jarEntries("build/libs/fixture.jar");
