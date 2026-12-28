@@ -35,7 +35,8 @@ public class JniHelperFunctionalTest {
         write(path, "not really a library, but packageNative only copies files");
     }
 
-    private void fixture(String jniDsl) throws IOException {
+    /** projectDir is created FIRST, then libs — ordering can no longer be wrong. */
+    private void fixture(String jniDsl, String... libs) throws IOException {
         projectDir = tmp.newFolder();
         write("settings.gradle", "rootProject.name = 'fixture'\n");
         write("build.gradle",
@@ -44,6 +45,7 @@ public class JniHelperFunctionalTest {
                         "  buildNative { enabled = false }\n" +
                         jniDsl + "\n}\n");
         write("src/main/java/demo/Demo.java", "package demo; public class Demo {}\n");
+        for (String lib : libs) fakeLib(lib);
     }
 
     private BuildResult run(String... args) {
@@ -78,40 +80,37 @@ public class JniHelperFunctionalTest {
     }
 
     @Test public void jarLayoutAndDocumentedResourcesPath() throws IOException {
-        fixture("  packageNative { jar { libraries.from('libs/libmytest.so', 'libs/mytest.dll', 'libs/libmytest.dylib') } }");
-        fakeLib("libs/libmytest.so");
-        fakeLib("libs/mytest.dll");
-        fakeLib("libs/libmytest.dylib");
+        fixture("  packageNative { jar { libraries.from('libs/libmytest.so', 'libs/mytest.dll', 'libs/libmytest.dylib') } }",
+                "libs/libmytest.so", "libs/mytest.dll", "libs/libmytest.dylib");
         run("jar");
 
         Set<String> entries = jarEntries("build/libs/fixture.jar");
-        assertTrue(entries.contains("native/" + hostFolder(Platform.Os.LINUX) + "/libmytest.so"));
-        assertTrue(entries.contains("native/" + hostFolder(Platform.Os.WINDOWS) + "/mytest.dll"));
-        assertTrue(entries.contains("native/" + hostFolder(Platform.Os.MACOS) + "/libmytest.dylib"));
-
-        assertTrue(new File(projectDir,
+        assertTrue("linux entry", entries.contains("native/" + hostFolder(Platform.Os.LINUX) + "/libmytest.so"));
+        assertTrue("windows entry", entries.contains("native/" + hostFolder(Platform.Os.WINDOWS) + "/mytest.dll"));
+        assertTrue("macos entry", entries.contains("native/" + hostFolder(Platform.Os.MACOS) + "/libmytest.dylib"));
+        assertTrue("resources path", new File(projectDir,
                 "build/resources/main/native/" + hostFolder(Platform.Os.LINUX) + "/libmytest.so").exists());
     }
 
     @Test public void platformArchKnobAndJarMacNotEmpty() throws IOException {
-        fakeLib("libs/libmytest.dylib");
-        fixture("  packageNative { jar { platform { macArch = 'arm64'; mac { from('libs/libmytest.dylib') } } } }");
+        fixture("  packageNative { jar { platform { macArch = 'arm64'; mac { from('libs/libmytest.dylib') } } } }",
+                "libs/libmytest.dylib");
         run("jarMac");
-        assertTrue(jarEntries("build/libs/fixture-mac.jar")
-                .contains("native/macos-arm64/libmytest.dylib"));
+        Set<String> e = jarEntries("build/libs/fixture-mac.jar");
+        assertTrue("jarMac entries: " + e, e.contains("native/macos-arm64/libmytest.dylib"));
     }
 
     @Test public void platformDefaultStaysX8664() throws IOException {
-        fakeLib("libs/mytest.dll");
-        fixture("  packageNative { jar { platform { win { from('libs/mytest.dll') } } } }");
+        fixture("  packageNative { jar { platform { win { from('libs/mytest.dll') } } } }",
+                "libs/mytest.dll");
         run("jarWin");
-        assertTrue(jarEntries("build/libs/fixture-win.jar")
-                .contains("native/windows-x86_64/mytest.dll"));
+        Set<String> e = jarEntries("build/libs/fixture-win.jar");
+        assertTrue("jarWin entries: " + e, e.contains("native/windows-x86_64/mytest.dll"));
     }
 
     @Test public void javaExecGetsLibraryPath() throws IOException {
-        fakeLib("libs/libmytest.so");
-        fixture("  packageNative { run { libraries.from('libs/libmytest.so') } }");
+        fixture("  packageNative { run { libraries.from('libs/libmytest.so') } }",
+                "libs/libmytest.so");
         write("src/main/java/demo/Demo.java",
                 "package demo; public class Demo { public static void main(String[] a) {" +
                         "System.out.println(\"LIBPATH=\" + System.getProperty(\"java.library.path\")); } }\n");
@@ -120,33 +119,31 @@ public class JniHelperFunctionalTest {
                 "  classpath = sourceSets.main.runtimeClasspath\n" +
                 "  mainClass = 'demo.Demo'\n}\n");
         String out = run("printLibPath").getOutput();
-        assertTrue(out.contains("LIBPATH="));
-        assertTrue(out.contains("native-run/" + Platform.getCurrentFolder()));
+        assertTrue("no LIBPATH in output:\n" + out, out.contains("LIBPATH="));
+        assertTrue("expected native-run/" + Platform.getCurrentFolder() + " in:\n" + out,
+                out.contains("native-run/" + Platform.getCurrentFolder()));
     }
 
     @Test public void packageNativeIsUpToDateOnSecondRun() throws IOException {
-        fakeLib("libs/libmytest.so");
-        fixture("  packageNative { jar { libraries.from('libs/libmytest.so') } }");
+        fixture("  packageNative { jar { libraries.from('libs/libmytest.so') } }", "libs/libmytest.so");
         run("packageNative");
         BuildResult second = run("packageNative");
         assertEquals(TaskOutcome.UP_TO_DATE, second.task(":packageNative").getOutcome());
     }
 
     @Test public void configurationCacheReused() throws IOException {
-        fakeLib("libs/libmytest.so");
-        fixture("  packageNative { jar { libraries.from('libs/libmytest.so') } }");
+        fixture("  packageNative { jar { libraries.from('libs/libmytest.so') } }", "libs/libmytest.so");
         run("packageNative", "--configuration-cache");
         BuildResult second = run("packageNative", "--configuration-cache");
         assertTrue(second.getOutput().contains("Reusing configuration cache"));
     }
 
     @Test public void staleLibrariesAreRemoved() throws IOException {
-        fakeLib("libs/liba.so");
-        fakeLib("libs/libb.so");
-        fixture("  packageNative { jar { libraries.from('libs/liba.so', 'libs/libb.so') } }");
+        fixture("  packageNative { jar { libraries.from('libs/liba.so', 'libs/libb.so') } }",
+                "libs/liba.so", "libs/libb.so");
         run("packageNative");
         String folder = "build/natives/native/" + hostFolder(Platform.Os.LINUX);
-        assertTrue(new File(projectDir, folder + "/liba.so").exists());
+        assertTrue("liba should exist after first run", new File(projectDir, folder + "/liba.so").exists());
 
         write("build.gradle",
                 "plugins { id 'io.github.Akfz.jnih' }\n" +
@@ -154,8 +151,8 @@ public class JniHelperFunctionalTest {
                         "  buildNative { enabled = false }\n" +
                         "  packageNative { jar { libraries.from('libs/libb.so') } }\n}\n");
         run("packageNative");
-        assertFalse(new File(projectDir, folder + "/liba.so").exists());
-        assertTrue(new File(projectDir, folder + "/libb.so").exists());
+        assertFalse("liba should be removed", new File(projectDir, folder + "/liba.so").exists());
+        assertTrue("libb should exist", new File(projectDir, folder + "/libb.so").exists());
     }
 
     @Test public void dependencyNotationResolvesArtifact() throws IOException {
