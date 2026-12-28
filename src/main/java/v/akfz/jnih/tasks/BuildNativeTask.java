@@ -9,11 +9,13 @@ import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.process.ExecOperations;
+import org.gradle.work.DisableCachingByDefault;
 
 import javax.inject.Inject;
 import java.io.File;
 import java.util.Collections;
 
+@DisableCachingByDefault(because = "Runs an external native build command; outputs are managed by the external build system")
 public abstract class BuildNativeTask extends DefaultTask {
 
 	@Inject

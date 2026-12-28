@@ -9,6 +9,7 @@ import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.process.ExecOperations;
+import org.gradle.work.DisableCachingByDefault;
 import v.akfz.jnih.JdkPaths;
 
 import javax.inject.Inject;
@@ -18,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+@DisableCachingByDefault(because = "Runs an external cross-compilation command; outputs are managed externally")
 public abstract class BuildNativeCrossTask extends DefaultTask {
 
 	@Inject

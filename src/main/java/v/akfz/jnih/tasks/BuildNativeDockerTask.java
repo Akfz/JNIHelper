@@ -6,6 +6,7 @@ import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.*;
 import org.gradle.process.ExecOperations;
+import org.gradle.work.DisableCachingByDefault;
 
 import javax.inject.Inject;
 import java.io.File;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+@DisableCachingByDefault(because = "Runs a native build inside a Docker container; not cacheable")
 public abstract class BuildNativeDockerTask extends DefaultTask {
 
 	@Inject
