@@ -150,7 +150,8 @@ public class JniHelperPlugin implements Plugin<Project> {
 
 		project.getTasks().withType(JavaExec.class).configureEach(task -> {
 			task.dependsOn("packageNative");
-			task.systemProperty("java.library.path", libPathProvider);
+			task.getJvmArgumentProviders().add(
+					() -> List.of("-Djava.library.path=" + libPathProvider.get()));
 		});
 	}
 
